@@ -1,0 +1,300 @@
+/**
+ * ============================================================================
+ * MODULE TRỢ LÝ AI HÓA HỌC (GROQ API + RAG + RÀNG BUỘC CHUYÊN MÔN HÓA HỌC)
+ * - Model mặc định: openai/gpt-oss-120b qua Groq API
+ * - Đọc API Key từ .env (khi chạy HTTP) hoặc env.local.js (khi mở file://)
+ * - Ràng buộc cứng: CHỈ trả lời các câu hỏi về Hóa học.
+ * ============================================================================
+ */
+class ChemistryAIChat {
+  constructor(labApp) {
+    this.lab = labApp;
+    this.rag = new ChemistryRAG(
+      typeof PERIODIC_TABLE_118 !== 'undefined' ? PERIODIC_TABLE_118 : [],
+      typeof CHEMICALS_DATABASE !== 'undefined' ? CHEMICALS_DATABASE : [],
+      typeof REACTIONS_TABLE !== 'undefined' ? REACTIONS_TABLE : []
+    );
+
+    this.modal = document.getElementById('aiChatModal');
+    this.messagesBox = document.getElementById('aiChatMessages');
+    this.input = document.getElementById('aiChatInput');
+    this.sendBtn = document.getElementById('aiChatSendBtn');
+    this.contextPill = document.getElementById('aiChatContextPill');
+    this.modeSubtitle = document.getElementById('aiModeSubtitle');
+
+    this.history = [];
+    this.apiUrl = 'https://api.groq.com/openai/v1/chat/completions';
+    this.model = 'openai/gpt-oss-120b';
+    this.apiKey = '';
+
+    this.loadEnvConfig();
+    this.bindEvents();
+  }
+
+  async loadEnvConfig() {
+    // 1. Nạp từ window.__ENV__ (env.local.js - hỗ trợ mở trực tiếp file://)
+    if (window.__ENV__) {
+      if (window.__ENV__.GROQ_API_KEY) this.apiKey = window.__ENV__.GROQ_API_KEY;
+      if (window.__ENV__.GROQ_MODEL) this.model = window.__ENV__.GROQ_MODEL;
+      if (window.__ENV__.GROQ_API_URL) this.apiUrl = window.__ENV__.GROQ_API_URL;
+    }
+
+    // 2. Nếu chạy qua HTTP/HTTPS server, ưu tiên đọc trực tiếp file .env
+    if (typeof window !== 'undefined' && window.location && window.location.protocol.startsWith('http')) {
+      try {
+        const res = await fetch('.env', { cache: 'no-store' });
+        if (res.ok) {
+          const envText = await res.text();
+          envText.split(/\r?\n/).forEach(line => {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith('#')) return;
+            const eqIdx = trimmed.indexOf('=');
+            if (eqIdx === -1) return;
+            const k = trimmed.slice(0, eqIdx).trim();
+            const v = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+            if (k === 'GROQ_API_KEY' && v) this.apiKey = v;
+            if (k === 'GROQ_MODEL' && v) this.model = v;
+            if (k === 'GROQ_API_URL' && v) this.apiUrl = v;
+          });
+        }
+      } catch (e) {
+        // Bỏ qua nếu không truy cập được .env
+      }
+    }
+
+    // 3. Nếu người dùng tự nhập key trong UI (localStorage) thì ưu tiên key đó
+    try {
+      const saved = localStorage.getItem('chem_lab_groq_key');
+      if (saved) this.apiKey = saved;
+    } catch (e) {}
+
+    this.updateSubtitleUI();
+  }
+
+  updateSubtitleUI() {
+    if (this.modeSubtitle) {
+      this.modeSubtitle.textContent = this.apiKey
+        ? `● Groq AI (${this.model}) + RAG Hóa Học`
+        : '● Chế độ Offline Thông minh (Chưa có Groq API Key)';
+    }
+  }
+
+  bindEvents() {
+    const openBtn = document.getElementById('openAiChatBtn');
+    const closeBtn = document.getElementById('closeAiChatBtn');
+
+    if (openBtn) openBtn.addEventListener('click', () => this.open());
+    if (closeBtn) closeBtn.addEventListener('click', () => this.close());
+    if (this.modal) {
+      this.modal.addEventListener('click', (e) => {
+        if (e.target === this.modal) this.close();
+      });
+    }
+
+    if (this.sendBtn) this.sendBtn.addEventListener('click', () => this.handleSend());
+    if (this.input) {
+      this.input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') this.handleSend();
+      });
+    }
+
+    document.querySelectorAll('#aiQuickChips .ai-chip-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const q = btn.dataset.q;
+        if (q && this.input) {
+          this.input.value = q;
+          this.handleSend();
+        }
+      });
+    });
+  }
+
+  open() {
+    this.updateContextPill();
+    if (this.modal) this.modal.classList.add('active');
+    if (this.input) setTimeout(() => this.input.focus(), 100);
+  }
+
+  close() {
+    if (this.modal) this.modal.classList.remove('active');
+  }
+
+  getBeakerContext() {
+    const contents = this.lab ? Array.from(this.lab.beakerContents) : [];
+    const formulas = contents.map(id => {
+      const c = CHEMICALS_DATABASE.find(x => x.id === id);
+      return c ? `${c.name} (${c.formula})` : id;
+    });
+    return {
+      contents,
+      formulas,
+      temperature: this.lab ? this.lab.temperature : 25.0,
+      ph: this.lab ? this.lab.currentPH : 7.0,
+      volume: this.lab ? this.lab.totalVolume : 0,
+      equation: this.lab && this.lab.eqBox ? this.lab.eqBox.textContent : '',
+      phenomenon: this.lab && this.lab.phenomenonBox ? this.lab.phenomenonBox.textContent : ''
+    };
+  }
+
+  updateContextPill() {
+    if (!this.contextPill) return;
+    const ctx = this.getBeakerContext();
+    const listStr = ctx.formulas.length > 0 ? ctx.formulas.join(', ') : 'Đang trống';
+    this.contextPill.textContent = `🧪 Trong cốc: ${listStr} | ${ctx.temperature.toFixed(1)}°C | pH ${ctx.ph.toFixed(1)}`;
+  }
+
+  appendMessage(role, htmlText) {
+    if (!this.messagesBox) return null;
+    const wrap = document.createElement('div');
+    wrap.className = `chat-msg ${role}`;
+    const bubble = document.createElement('div');
+    bubble.className = 'chat-bubble';
+    bubble.innerHTML = htmlText;
+    wrap.appendChild(bubble);
+    this.messagesBox.appendChild(wrap);
+    this.messagesBox.scrollTop = this.messagesBox.scrollHeight;
+    return wrap;
+  }
+
+  async handleSend() {
+    if (!this.input) return;
+    const q = this.input.value.trim();
+    if (!q) return;
+
+    this.input.value = '';
+    this.appendMessage('user', this.escapeHtml(q));
+    this.updateContextPill();
+
+    const beakerCtx = this.getBeakerContext();
+
+    // RÀNG BUỘC CỨNG: CHỈ TRẢ LỜI VỀ HÓA HỌC
+    const guard = this.rag.isChemistryQuestion(q, beakerCtx);
+    if (!guard.allowed) {
+      const refusal = `🚫 <strong>Xin lỗi!</strong> Mình là <strong>Trợ Lý AI chuyên biệt về Hóa Học</strong> nên chỉ hỗ trợ giải đáp các câu hỏi liên quan đến <strong>Hóa học</strong> (nguyên tố, hợp chất, phương trình phản ứng, hiện tượng thí nghiệm, bài tập Hóa và an toàn phòng lab).<br><br>💡 Bạn hãy đặt câu hỏi về Hóa học nhé (ví dụ: <em>"Fe + HCl tạo ra gì?"</em>, <em>"Tại sao Cu không tan trong HCl?"</em>, hoặc <em>"Phân tích cốc thí nghiệm hiện tại"</em>).`;
+      this.appendMessage('ai', refusal);
+      return;
+    }
+
+    // Truy xuất tri thức liên quan từ RAG
+    const ragChunks = this.rag.retrieve(q, beakerCtx, 6);
+
+    if (this.apiKey && typeof fetch === 'function') {
+      const loadingNode = this.appendMessage('ai', `<em>⏳ Đang truy xuất RAG &amp; hỏi Groq (${this.escapeHtml(this.model)})...</em>`);
+      try {
+        const replyHtml = await this.askGroqWithRAG(q, beakerCtx, ragChunks);
+        if (loadingNode && loadingNode.parentNode) loadingNode.parentNode.removeChild(loadingNode);
+        this.appendMessage('ai', replyHtml);
+        return;
+      } catch (err) {
+        if (loadingNode && loadingNode.parentNode) loadingNode.parentNode.removeChild(loadingNode);
+        const fallback = this.generateLocalAnswer(q, beakerCtx, ragChunks);
+        this.appendMessage('ai', `<span style="font-size:0.72rem; color:#fbbf24;">⚠️ Không kết nối được Groq API (${this.escapeHtml(err.message)}), chuyển sang Trợ lý Offline:</span><br><br>${fallback}`);
+        return;
+      }
+    }
+
+    const localReply = this.generateLocalAnswer(q, beakerCtx, ragChunks);
+    setTimeout(() => this.appendMessage('ai', localReply), 120);
+  }
+
+  async askGroqWithRAG(question, beakerCtx, ragChunks) {
+    const ragContextText = ragChunks.length > 0
+      ? ragChunks.map((c, idx) => `[Tài liệu ${idx + 1} - ${c.title}]: ${c.text}`).join('\n')
+      : 'Không có tài liệu RAG khớp trực tiếp.';
+
+    const systemPrompt = [
+      'Bạn là Trợ Lý AI Giáo Dục Hóa Học (THCS & THPT Việt Nam) tích hợp trong Phòng Thí Nghiệm Hóa Học Ảo.',
+      'QUY TẮC BẮT BUỘC (TUYỆT ĐỐI TUÂN THỦ):',
+      '1. BẠN CHỈ ĐƯỢC PHÉP TRẢ LỜI CÁC CÂU HỎI VỀ HÓA HỌC (nguyên tố, hợp chất, phản ứng hóa học, cân bằng phương trình, tính toán mol/nồng độ, thí nghiệm, an toàn hóa chất, cấu tạo nguyên tử, bảng tuần hoàn, hóa vô cơ & hữu cơ).',
+      '2. Nếu người dùng hỏi bất kỳ chủ đề nào KHÔNG PHẢI Hóa học (lập trình, tin học, toán học thuần túy không gắn với hóa học, chính trị, giải trí, thể thao, đời sống ngoài lề...), bạn PHẢI TỪ CHỐI LỊCH SỰ bằng tiếng Việt và yêu cầu họ hỏi về Hóa học.',
+      '3. Trả lời bằng tiếng Việt rõ ràng, chính xác, sư phạm, dễ hiểu, có phương trình hóa học cân bằng chuẩn xác và lưu ý an toàn (nếu có).',
+      '',
+      '--- TRẠNG THÁI CỐC THÍ NGHIỆM HIỆN TẠI ---',
+      `- Chất trong cốc: ${beakerCtx.formulas.length > 0 ? beakerCtx.formulas.join(', ') : 'Đang trống'}`,
+      `- Nhiệt độ: ${beakerCtx.temperature.toFixed(1)}°C | pH: ${beakerCtx.ph.toFixed(1)} | Thể tích: ${Math.round(beakerCtx.volume)} ml`,
+      `- Phương trình hiện tại trên bảng: ${beakerCtx.equation || 'Chưa có'}`,
+      `- Hiện tượng hiện tại: ${beakerCtx.phenomenon || 'Chưa có'}`,
+      '',
+      '--- TRI THỨC HÓA HỌC TRUY XUẤT TỪ RAG ---',
+      ragContextText
+    ].join('\n');
+
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...this.history.slice(-6),
+      { role: 'user', content: question }
+    ];
+
+    const res = await fetch(this.apiUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${this.apiKey}`
+      },
+      body: JSON.stringify({
+        model: this.model,
+        messages: messages,
+        temperature: 0.35,
+        max_tokens: 1024
+      })
+    });
+
+    if (!res.ok) {
+      let errMsg = `HTTP ${res.status}`;
+      try {
+        const errData = await res.json();
+        if (errData && errData.error && errData.error.message) {
+          errMsg = errData.error.message;
+        }
+      } catch (e) {}
+      throw new Error(errMsg);
+    }
+
+    const data = await res.json();
+    const answerText = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (!answerText) throw new Error('Phản hồi trống từ Groq API');
+
+    this.history.push({ role: 'user', content: question });
+    this.history.push({ role: 'assistant', content: answerText });
+
+    return this.formatMarkdownToHtml(answerText);
+  }
+
+  formatMarkdownToHtml(md) {
+    let safe = this.escapeHtml(md);
+    // Code blocks / inline code
+    safe = safe.replace(/`([^`]+)`/g, '<code style="background:rgba(15,23,42,0.85); color:#38bdf8; padding:1px 5px; border-radius:4px; font-family:monospace;">$1</code>');
+    // Bold
+    safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    // Italic
+    safe = safe.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    // Newlines
+    safe = safe.replace(/\n/g, '<br>');
+    return safe;
+  }
+
+  escapeHtml(str) {
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // CHẾ ĐỘ DỰ PHÒNG OFFLINE SỬ DỤNG TRỰC TIẾP TRI THỨC RAG
+  generateLocalAnswer(rawQ, beakerCtx, ragChunks) {
+    const q = rawQ.toLowerCase().trim();
+
+    if (q.includes('cốc') || q.includes('hiện tại') || q.includes('đang có') || q.includes('phân tích')) {
+      if (beakerCtx.formulas.length === 0) {
+        return `Hiện tại cốc thí nghiệm <strong>đang trống</strong> (25.0°C, pH 7.0).<br>💡 Hãy thêm hóa chất vào cốc (vd: <code>Zn + HCl</code>, <code>Na + H₂O</code>, hoặc <code>CuSO₄ + NaOH</code>) rồi hỏi mình phân tích nhé!`;
+      }
+      return `<strong>📊 Phân tích cốc thí nghiệm hiện tại:</strong><br>• <strong>Thành phần:</strong> ${beakerCtx.formulas.join(', ')}<br>• <strong>Thông số:</strong> ${beakerCtx.temperature.toFixed(1)}°C | pH = ${beakerCtx.ph.toFixed(1)}<span class="chat-eq-tag">${this.escapeHtml(beakerCtx.equation || 'Chưa có phản ứng')}</span>• <strong>Hiện tượng:</strong> ${this.escapeHtml(beakerCtx.phenomenon)}`;
+    }
+
+    if (ragChunks && ragChunks.length > 0) {
+      const top = ragChunks.slice(0, 3).map(c => `<strong>${this.escapeHtml(c.title)}</strong><br>${this.escapeHtml(c.text)}`).join('<br><br>');
+      return `<strong>📚 Kết quả tra cứu từ kho tri thức Hóa học (RAG):</strong><br><br>${top}`;
+    }
+
+    return `Mình là <strong>Trợ Lý AI Hóa Học</strong>. Hãy hỏi mình bất kỳ câu hỏi nào về nguyên tố, hợp chất, phản ứng hóa học (vd: <code>Fe + HCl</code>, <code>Z=79</code>) hoặc bấm vào các nút gợi ý nhanh nhé!`;
+  }
+}
+
+window.ChemistryAIChat = ChemistryAIChat;

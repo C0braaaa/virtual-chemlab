@@ -1,0 +1,10 @@
+# Bảo mật API Key & cấu hình cục bộ
+.env
+.env.*
+env.local.js
+
+# Hệ thống & IDE
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
