@@ -24,6 +24,8 @@ class ChemistryAIChat {
 
     this.history = [];
     this.apiUrl = 'https://api.groq.com/openai/v1/chat/completions';
+    // Dán URL Cloudflare Worker của bạn vào đây để dùng trên GitHub Pages (không lộ API Key):
+    this.proxyUrl = 'https://chemlab-groq-proxy.cobragaming0fo.workers.dev/';
     this.model = 'openai/gpt-oss-120b';
     this.apiKey = '';
 
@@ -37,6 +39,7 @@ class ChemistryAIChat {
       if (window.__ENV__.GROQ_API_KEY) this.apiKey = window.__ENV__.GROQ_API_KEY;
       if (window.__ENV__.GROQ_MODEL) this.model = window.__ENV__.GROQ_MODEL;
       if (window.__ENV__.GROQ_API_URL) this.apiUrl = window.__ENV__.GROQ_API_URL;
+      if (window.__ENV__.GROQ_PROXY_URL) this.proxyUrl = window.__ENV__.GROQ_PROXY_URL;
     }
 
     // 2. Nếu chạy qua HTTP/HTTPS server, ưu tiên đọc trực tiếp file .env
@@ -73,9 +76,9 @@ class ChemistryAIChat {
 
   updateSubtitleUI() {
     if (this.modeSubtitle) {
-      this.modeSubtitle.textContent = this.apiKey
+      this.modeSubtitle.textContent = (this.apiKey || this.proxyUrl)
         ? `● Groq AI (${this.model}) + RAG Hóa Học`
-        : '● Chế độ Offline Thông minh (Chưa có Groq API Key)';
+        : '● Chế độ Offline Thông minh (RAG Hóa Học)';
     }
   }
 
@@ -178,7 +181,7 @@ class ChemistryAIChat {
     // Truy xuất tri thức liên quan từ RAG
     const ragChunks = this.rag.retrieve(q, beakerCtx, 6);
 
-    if (this.apiKey && typeof fetch === 'function') {
+    if ((this.apiKey || this.proxyUrl) && typeof fetch === 'function') {
       const loadingNode = this.appendMessage('ai', `<em>⏳ Đang truy xuất RAG &amp; hỏi Groq (${this.escapeHtml(this.model)})...</em>`);
       try {
         const replyHtml = await this.askGroqWithRAG(q, beakerCtx, ragChunks);
@@ -225,12 +228,16 @@ class ChemistryAIChat {
       { role: 'user', content: question }
     ];
 
-    const res = await fetch(this.apiUrl, {
+    // Nếu có apiKey cục bộ (.env) thì gọi thẳng Groq; nếu chạy trên GitHub Pages thì gọi qua Cloudflare Worker (proxyUrl)
+    const targetUrl = this.apiKey ? this.apiUrl : this.proxyUrl;
+    const headers = { 'Content-Type': 'application/json' };
+    if (this.apiKey) {
+      headers['Authorization'] = `Bearer ${this.apiKey}`;
+    }
+
+    const res = await fetch(targetUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${this.apiKey}`
-      },
+      headers: headers,
       body: JSON.stringify({
         model: this.model,
         messages: messages,
