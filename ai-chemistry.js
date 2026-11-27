@@ -211,6 +211,7 @@ class ChemistryAIChat {
       '1. BẠN CHỈ ĐƯỢC PHÉP TRẢ LỜI CÁC CÂU HỎI VỀ HÓA HỌC (nguyên tố, hợp chất, phản ứng hóa học, cân bằng phương trình, tính toán mol/nồng độ, thí nghiệm, an toàn hóa chất, cấu tạo nguyên tử, bảng tuần hoàn, hóa vô cơ & hữu cơ).',
       '2. Nếu người dùng hỏi bất kỳ chủ đề nào KHÔNG PHẢI Hóa học (lập trình, tin học, toán học thuần túy không gắn với hóa học, chính trị, giải trí, thể thao, đời sống ngoài lề...), bạn PHẢI TỪ CHỐI LỊCH SỰ bằng tiếng Việt và yêu cầu họ hỏi về Hóa học.',
       '3. Trả lời bằng tiếng Việt rõ ràng, chính xác, sư phạm, dễ hiểu, có phương trình hóa học cân bằng chuẩn xác và lưu ý an toàn (nếu có).',
+      '4. ĐỊNH DẠNG CÔNG THỨC HÓA HỌC CHUẨN SÁCH GIÁO KHOA VIỆT NAM: TUYỆT ĐỐI KHÔNG dùng cú pháp LaTeX (cấm dùng \\[...\\], \\(...\\), $...$, \\text{}, \\boxed{}, \\ce{}, \\longrightarrow, _, ^). Hãy viết trực tiếp bằng ký tự Unicode chuẩn: dùng chỉ số dưới (₀₁₂₃₄₅₆₇₈₉), chỉ số trên (⁺⁻²⁺), mũi tên (→, ↑, ↓, ⇄). Ví dụ đúng: Zn + 2HCl → ZnCl₂ + H₂↑ hoặc HCl + NaOH → NaCl + H₂O.',,
       '',
       '--- TRẠNG THÁI CỐC THÍ NGHIỆM HIỆN TẠI ---',
       `- Chất trong cốc: ${beakerCtx.formulas.length > 0 ? beakerCtx.formulas.join(', ') : 'Đang trống'}`,
@@ -267,15 +268,73 @@ class ChemistryAIChat {
     return this.formatMarkdownToHtml(answerText);
   }
 
+  // Chuyển đổi các khối LaTeX (nếu AI lỡ sinh ra) sang công thức hóa học Unicode chuẩn sách vở
+  cleanLatexToUnicodeChem(text) {
+    const subMap = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉' };
+    const supMap = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '+': '⁺', '-': '⁻' };
+
+    const toSub = (s) => s.replace(/[0-9]/g, ch => subMap[ch] || ch);
+    const toSup = (s) => s.replace(/[0-9+-]/g, ch => supMap[ch] || ch);
+
+    let out = String(text);
+
+    // Đánh dấu khối công thức dạng \[ ... \] hoặc $$ ... $$ thành thẻ phương trình đẹp
+    out = out.replace(/\\\[([\s\S]*?)\\\]|\$\$([\s\S]*?)\$\$/g, (_, g1, g2) => {
+      const inner = (g1 || g2 || '').trim();
+      return `\n[EQ_BLOCK]${inner}[/EQ_BLOCK]\n`;
+    });
+
+    // Bỏ dấu \( ... \) và $ ... $
+    out = out.replace(/\\\(([\s\S]*?)\\\)/g, '$1');
+    out = out.replace(/\$([^$\n]+)\$/g, '$1');
+
+    // Gỡ bỏ các hàm bọc LaTeX như \boxed{...}, \text{...}, \mathrm{...}, \ce{...} (lặp vài lần cho lồng nhau)
+    for (let i = 0; i < 4; i++) {
+      out = out.replace(/\\(?:boxed|text|mathrm|mathbf|ce)\{([^{}]*)\}/g, '$1');
+    }
+
+    // Thay thế mũi tên, ký hiệu & khoảng trắng LaTeX
+    out = out
+      .replace(/\\longrightarrow|\\xrightarrow(?:\[[^\]]*\])?(?:\{[^}]*\})?|\\rightarrow|\\to\b/g, '→')
+      .replace(/\\longleftrightarrow|\\rightleftharpoons|\\leftrightarrow/g, '⇄')
+      .replace(/\\uparrow/g, '↑')
+      .replace(/\\downarrow/g, '↓')
+      .replace(/\\approx/g, '≈')
+      .replace(/\\times/g, '×')
+      .replace(/\\cdot/g, '·')
+      .replace(/\\circ/g, '°')
+      .replace(/\\;|\\,|\\:|\\quad|\\qquad/g, ' ');
+
+    // Chuyển chỉ số dưới _{...} và _2
+    out = out.replace(/_\{([0-9]+)\}/g, (_, d) => toSub(d));
+    out = out.replace(/_([0-9])/g, (_, d) => toSub(d));
+
+    // Chuyển chỉ số trên ^{...} và ^+ / ^-
+    out = out.replace(/\^\{([0-9+-]+)\}/g, (_, d) => toSup(d));
+    out = out.replace(/\^([0-9+-])/g, (_, d) => toSup(d));
+
+    // Dọn dẹp khoảng trắng thừa
+    out = out.replace(/[ \t]{2,}/g, ' ');
+    return out;
+  }
+
   formatMarkdownToHtml(md) {
-    let safe = this.escapeHtml(md);
+    const cleaned = this.cleanLatexToUnicodeChem(md);
+    let safe = this.escapeHtml(cleaned);
+    // Khối phương trình hóa học nổi bật
+    safe = safe.replace(/\[EQ_BLOCK\]([\s\S]*?)\[\/EQ_BLOCK\]/g, (_, eq) => {
+      return `<span class="chat-eq-tag">${eq.trim()}</span>`;
+    });
+    // Tiêu đề markdown ###
+    safe = safe.replace(/^#{1,4}\s+(.+)$/gm, '<strong>$1</strong>');
     // Code blocks / inline code
     safe = safe.replace(/`([^`]+)`/g, '<code style="background:rgba(15,23,42,0.85); color:#38bdf8; padding:1px 5px; border-radius:4px; font-family:monospace;">$1</code>');
     // Bold
     safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     // Italic
     safe = safe.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-    // Newlines
+    // Newlines (loại bỏ <br> thừa ngay quanh thẻ chat-eq-tag)
+    safe = safe.replace(/\n*(<span class="chat-eq-tag">[\s\S]*?<\/span>)\n*/g, '$1');
     safe = safe.replace(/\n/g, '<br>');
     return safe;
   }
