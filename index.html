@@ -1765,7 +1765,7 @@
           <span>⚛️</span> Đơn chất <span class="tab-badge" id="badgeElement">118</span>
         </button>
         <button class="cat-tab" data-cat="compound">
-          <span>🧪</span> Hợp chất <span class="tab-badge" id="badgeCompound">38</span>
+          <span>🧪</span> Hợp chất <span class="tab-badge" id="badgeCompound">39</span>
         </button>
       </div>
 
@@ -1808,12 +1808,12 @@
         </div>
         <!-- Bộ lọc nhanh phân loại hợp chất -->
         <div class="fam-chip-bar" id="compoundCatChips" style="display:none;">
-          <button class="fam-chip active" data-cgroup="all">Tất cả (38)</button>
+          <button class="fam-chip active" data-cgroup="all">Tất cả (39)</button>
           <button class="fam-chip" data-cgroup="oxide">Oxit (10)</button>
           <button class="fam-chip" data-cgroup="acid">Axit (5)</button>
           <button class="fam-chip" data-cgroup="base">Bazơ (5)</button>
           <button class="fam-chip" data-cgroup="salt">Muối (10)</button>
-          <button class="fam-chip" data-cgroup="other">Hữu cơ & Chỉ thị (8)</button>
+          <button class="fam-chip" data-cgroup="other">Hữu cơ & Chỉ thị (9)</button>
         </div>
         <div class="chemical-grid" id="compoundGrid">
           <!-- Được sinh động bởi JavaScript từ CHEMICALS_DATABASE -->
@@ -6248,6 +6248,20 @@
         "desc": "Đường đơn có trong nho chín, tham gia phản ứng tráng gương với AgNO₃/NH₃ và hòa tan Cu(OH)₂."
       },
       {
+        "id": "GiayQuyTim",
+        "category": "compound",
+        "compGroup": "other",
+        "subCategory": "Chất chỉ thị",
+        "name": "Giấy quỳ tím",
+        "formula": "Giấy quỳ",
+        "state": "solid",
+        "stateLabel": "Giấy 📄",
+        "tileColor": "#c084fc",
+        "tileGlow": "rgba(192, 132, 252, 0.45)",
+        "isCommon": true,
+        "desc": "Mẩu giấy tẩm chỉ thị quỳ tím: hóa đỏ trong axit, hóa xanh trong bazơ, mất màu trong nước Clo / Gia-ven."
+      },
+      {
         "id": "QuyTim",
         "category": "compound",
         "compGroup": "other",
@@ -6857,6 +6871,7 @@
         this.steamPuffs = [];         // Hơi nước bốc lên khi đun nóng
         this.sparks = [];             // Tia lửa khi Na cháy
         this.activeCombustion = null; // Hiệu ứng cháy sáng / phát sáng kéo dài
+        this.litmusPaper = null;      // Mẩu giấy quỳ tím nhúng trong cốc
 
         // Hiệu ứng sóng mặt thoáng
         this.waveOffset = 0;
@@ -6888,6 +6903,7 @@
         this.steamPuffs = [];
         this.sparks = [];
         this.activeCombustion = null;
+        this.litmusPaper = null;
         this.waveIntensity = 0;
       }
 
@@ -7015,6 +7031,55 @@
         }
       }
 
+      // Đặt / đổi màu mẩu giấy quỳ tím nhúng vào cốc
+      setLitmusPaper(colorHex = '#a855f7') {
+        if (!this.litmusPaper) {
+          this.litmusPaper = {
+            x: this.width * 0.72,
+            color: colorHex,
+            targetColor: colorHex
+          };
+        } else {
+          this.litmusPaper.color = colorHex;
+          this.litmusPaper.targetColor = colorHex;
+        }
+      }
+
+      renderLitmusPaper() {
+        if (!this.litmusPaper) return;
+        const lp = this.litmusPaper;
+        const liquidTopY = this.getLiquidTopY();
+        const stripW = 14;
+        const stripH = 128;
+        const topY = Math.max(24, Math.min(this.height - stripH - 12, liquidTopY - 46));
+        const bottomY = topY + stripH;
+
+        this.ctx.save();
+        this.ctx.translate(lp.x, topY);
+        this.ctx.rotate(0.11);
+
+        // Phần đầu giấy phía trên chưa nhúng giữ màu tím tự nhiên
+        this.ctx.fillStyle = '#a855f7';
+        this.ctx.beginPath();
+        this.ctx.roundRect(0, 0, stripW, stripH * 0.42, [3, 3, 0, 0]);
+        this.ctx.fill();
+
+        // Phần giấy nhúng xuống dung dịch / khí đổi màu theo pH hoặc phản ứng
+        this.ctx.fillStyle = lp.color;
+        this.ctx.beginPath();
+        this.ctx.roundRect(0, stripH * 0.42, stripW, stripH * 0.58, [0, 0, 3, 3]);
+        this.ctx.fill();
+
+        // Viền mảnh tạo cảm giác giấy thật
+        this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+        this.ctx.lineWidth = 1;
+        this.ctx.beginPath();
+        this.ctx.roundRect(0, 0, stripW, stripH, 3);
+        this.ctx.stroke();
+
+        this.ctx.restore();
+      }
+
       // Hiệu ứng cháy sáng / phát sáng / bắn tia lửa kéo dài nhiều giây để dễ quan sát
       startCombustionEffect({ color = '#f97316', durationMs = 4500, sparkRate = 2, steamRate = 1, glowRadius = 90 } = {}) {
         this.activeCombustion = {
@@ -7061,6 +7126,9 @@
 
         // 2. Vẽ chất rắn ở đáy cốc
         this.renderSolids();
+
+        // 2b. Vẽ mẩu giấy quỳ tím (nếu có)
+        this.renderLitmusPaper();
 
         // 3. Vẽ các hạt kết tủa
         this.renderPrecipitates();
@@ -8029,7 +8097,9 @@
           sound.playClink();
           this.beakerSolids.add(chemId);
 
-          if (chemId === 'Na' || chemId === 'K' || chemId === 'Li') {
+          if (chemId === 'GiayQuyTim') {
+            this.canvasSim.setLitmusPaper('#a855f7');
+          } else if (chemId === 'Na' || chemId === 'K' || chemId === 'Li') {
             if (this.beakerLiquids.has('H2O') || this.totalVolume > 0) {
               this.canvasSim.startSodiumReaction();
             } else {
@@ -8037,6 +8107,9 @@
             }
           } else {
             this.canvasSim.addSolid(chemId);
+          }
+          if (chem.id === 'NaHCO3') {
+            this.recalculatePH(chem);
           }
         }
 
@@ -8095,11 +8168,16 @@
 
         this.updateDashboard();
         this.logAction(`Phản ứng: ${cfg.eq}`);
+        this.syncIndicatorsVisualOnly();
         return true;
       }
 
       // HỆ THỐNG ĐÁNH GIÁ PHẢN ỨNG TOÀN DIỆN CHO 118 NGUYÊN TỐ & HỢP CHẤT
       evaluateReactions(newAddedChemId) {
+        if (['GiayQuyTim', 'QuyTim', 'Phenolphtalein'].includes(newAddedChemId)) {
+          this.evaluateIndicatorPhenomenon(newAddedChemId);
+          return;
+        }
         const hasWater = this.beakerLiquids.has('H2O') || Array.from(this.beakerLiquids).some(id => id !== 'C2H5OH');
         const beakerElements = Array.from(this.beakerContents)
           .map(id => PERIODIC_TABLE_118.find(e => e.sym === id))
@@ -8170,8 +8248,9 @@
             this.eqBox.innerHTML += `<br>2OH⁻ + Cu²⁺ → Cu(OH)₂↓ (xanh lam)`;
             this.phenomenonBox.innerHTML += `<br><br>💙 <strong>Phản ứng tiếp nối:</strong> Kiềm sinh ra lập tức tác dụng với muối CuSO₄ tạo kết tủa keo xanh lam Cu(OH)₂ lắng xuống đáy!`;
           }
-          if (this.beakerContents.has('Phenolphtalein') || this.beakerContents.has('QuyTim')) {
-            this.evaluateIndicatorPhenomenon('NaOH');
+          this.syncIndicatorsVisualOnly();
+          if (this.beakerContents.has('Phenolphtalein') || this.beakerContents.has('QuyTim') || this.beakerContents.has('GiayQuyTim')) {
+            this.phenomenonBox.innerHTML += `<br><br>🎨 <strong>Hiện tượng chất chỉ thị:</strong> Môi trường kiềm mới sinh làm ${this.beakerContents.has('Phenolphtalein') ? 'Phenolphtalein hóa <strong>hồng cánh sen</strong>' : 'Quỳ tím hóa <strong>xanh biếc</strong>'}!`;
           }
           return;
         }
@@ -8188,8 +8267,9 @@
               sound.playFizz(2.0);
               this.startContinuousBubbles('H2', sym === 'Ba' ? 14 : 10);
               this.currentPH = sym === 'Ba' ? 13.2 : 11.5;
-              if (this.beakerContents.has('Phenolphtalein') || this.beakerContents.has('QuyTim')) {
-                this.evaluateIndicatorPhenomenon('NaOH');
+              this.syncIndicatorsVisualOnly();
+              if (this.beakerContents.has('Phenolphtalein') || this.beakerContents.has('QuyTim') || this.beakerContents.has('GiayQuyTim')) {
+                this.phenomenonBox.innerHTML += `<br><br>🎨 <strong>Hiện tượng chất chỉ thị:</strong> Dung dịch kiềm mới sinh làm ${this.beakerContents.has('Phenolphtalein') ? 'Phenolphtalein hóa <strong>hồng cánh sen</strong>' : 'Quỳ tím hóa <strong>xanh biếc</strong>'}!`;
               }
               return;
             }
@@ -8312,7 +8392,7 @@
           }
         }
 
-        if (newAddedChemId === 'QuyTim' || newAddedChemId === 'Phenolphtalein' || this.beakerContents.has('QuyTim') || this.beakerContents.has('Phenolphtalein')) {
+        if (newAddedChemId === 'GiayQuyTim' || newAddedChemId === 'QuyTim' || newAddedChemId === 'Phenolphtalein' || this.beakerContents.has('GiayQuyTim') || this.beakerContents.has('QuyTim') || this.beakerContents.has('Phenolphtalein')) {
           this.evaluateIndicatorPhenomenon(newAddedChemId);
         }
       }
@@ -9553,43 +9633,157 @@
         return false;
       }
 
-      // XỬ LÝ HIỆN TƯỢNG ĐỔI MÀU CHẤT CHỈ THỊ
+      // ĐỒNG BỘ MÀU CHẤT CHỈ THỊ SAU KHI CÓ PHẢN ỨNG KHÁC XẢY RA
+      syncIndicatorsVisualOnly() {
+        const has = (id) => this.beakerContents.has(id);
+        const isBleaching = (has('Cl') && (this.beakerLiquids.has('H2O') || has('NaOH') || has('KOH'))) || has('H2O2');
+        const isCharred = has('H2SO4_dac') && !this.beakerLiquids.has('H2O');
+
+        if (has('GiayQuyTim')) {
+          if (isCharred) this.canvasSim.setLitmusPaper('#1e293b');
+          else if (isBleaching) this.canvasSim.setLitmusPaper('#f8fafc');
+          else if (this.currentPH < 3.5) this.canvasSim.setLitmusPaper('#ef4444');
+          else if (this.currentPH < 6.5) this.canvasSim.setLitmusPaper('#fb7185');
+          else if (this.currentPH > 7.8) this.canvasSim.setLitmusPaper('#2563eb');
+          else this.canvasSim.setLitmusPaper('#a855f7');
+        }
+        if (has('QuyTim')) {
+          if (isBleaching) this.canvasSim.setColor({ r: 230, g: 240, b: 250, a: 0.35 });
+          else if (this.currentPH < 6.0) this.canvasSim.setColor({ r: 239, g: 68, b: 68, a: 0.8 });
+          else if (this.currentPH > 7.8) this.canvasSim.setColor({ r: 37, g: 99, b: 235, a: 0.8 });
+          else this.canvasSim.setColor({ r: 147, g: 51, b: 234, a: 0.6 });
+        }
+        if (has('Phenolphtalein')) {
+          if (this.currentPH > 8.3) this.canvasSim.setColor({ r: 244, g: 63, b: 140, a: 0.75 });
+          else this.canvasSim.setColor({ r: 230, g: 240, b: 250, a: 0.35 });
+        }
+      }
+
+      // XỬ LÝ HIỆN TƯỢNG ĐỔI MÀU CHẤT CHỈ THỊ TOÀN DIỆN (GIẤY QUỲ TÍM, DUNG DỊCH QUỲ TÍM, PHENOLPHTALEIN)
       evaluateIndicatorPhenomenon(lastChemId) {
-        if (this.beakerContents.has('Phenolphtalein')) {
-          if (this.currentPH > 8.5) {
+        const has = (id) => this.beakerContents.has(id);
+        const isBleaching = (has('Cl') && (this.beakerLiquids.has('H2O') || has('NaOH') || has('KOH'))) || has('H2O2');
+        const isCharred = has('H2SO4_dac') && !this.beakerLiquids.has('H2O');
+        const hasAcidSalt = has('FeCl3') || has('AlCl3') || has('CuSO4') || has('FeSO4');
+        const hasBasicSalt = has('Na2CO3') || has('NaHCO3');
+
+        // 1. GIẤY QUỲ TÍM (DẠNG GIẤY)
+        if (has('GiayQuyTim')) {
+          if (this.beakerContents.size === 1) {
+            this.canvasSim.setLitmusPaper('#a855f7');
+            this.eqBox.innerHTML = `Giấy quỳ tím (trạng thái ban đầu) → Màu TÍM`;
+            this.phenomenonBox.innerHTML = `Mẩu <strong>Giấy quỳ tím</strong> đang ở màu tím tự nhiên. Hãy nhỏ thêm axit (HCl, H₂SO₄, CH₃COOH...), bazơ (NaOH, KOH, NH₃, Ca(OH)₂...) hoặc muối để kiểm tra môi trường!`;
+            this.stemBox.innerHTML = `Giấy quỳ tím là giấy lọc tẩm chất chỉ thị màu tự nhiên chiết xuất từ địa y: hóa ĐỎ trong axit (pH < 7), hóa XANH trong bazơ (pH > 7) và giữ màu TÍM ở môi trường trung tính.`;
+            this.setSafety('standard', 'An toàn', 'Giấy quỳ tím là công cụ nhận biết nhanh axit - bazơ an toàn tuyệt đối.');
+            return;
+          }
+
+          if (isCharred) {
+            this.canvasSim.setLitmusPaper('#1e293b');
+            this.eqBox.innerHTML = `Giấy quỳ tím + H₂SO₄ đặc → Hóa ĐỎ rồi HÓA ĐEN (Than hóa)`;
+            this.phenomenonBox.innerHTML = `Phần giấy quỳ tiếp xúc với axit H₂SO₄ đặc lập tức <strong>hóa đỏ rồi chuyển nhanh sang màu ĐEN</strong> và bị phá hủy!`;
+            this.stemBox.innerHTML = `Axit sunfuric đặc vừa có tính axit mạnh (làm quỳ hóa đỏ) vừa có tính háo nước cực mạnh, rút hết nước khỏi phân tử xenlulozơ (C₆H₁₀O₅)ₙ trong giấy để lại cacbon (than đen)!`;
+            this.setSafety('danger', 'Nguy hiểm ăn mòn', 'H₂SO₄ đặc làm bỏng và than hóa mô hữu cơ cực nhanh.');
+            return;
+          }
+
+          if (isBleaching) {
+            this.canvasSim.setLitmusPaper('#f8fafc');
+            this.eqBox.innerHTML = `Giấy quỳ tím + Chất oxi hóa tẩy màu (HClO / NaClO / H₂O₂) → MẤT MÀU TRẮNG`;
+            this.phenomenonBox.innerHTML = `Mẩu giấy quỳ tím chuyển màu thoáng qua rồi bị <strong>TẨY MẤT MÀU thành TRẮNG</strong> hoàn toàn!`;
+            this.stemBox.innerHTML = `Nước Clo (chứa HClO) và nước Gia-ven (NaClO) có tính oxi hóa cực mạnh, phá hủy các phân tử sắc tố hữu cơ trên giấy quỳ nên làm giấy mất màu vĩnh viễn.`;
+            this.setSafety('caution', 'Chất tẩy oxi hóa', 'Tránh để nước Clo hoặc Gia-ven dính vào quần áo màu.');
+            return;
+          }
+
+          if (this.currentPH < 3.5) {
+            this.canvasSim.setLitmusPaper('#ef4444');
+            this.eqBox.innerHTML = `Giấy quỳ tím + Axit mạnh (H⁺) → Hóa ĐỎ RỰC`;
+            this.phenomenonBox.innerHTML = `Phần giấy quỳ nhúng trong dung dịch lập tức chuyển sang <strong>màu ĐỎ RỰC</strong>!`;
+            this.stemBox.innerHTML = `Nồng độ ion H⁺ cao trong dung dịch axit mạnh chuyển hóa chất chỉ thị quỳ thành dạng axit mang màu đỏ tươi.`;
+            this.setSafety('caution', 'Lưu ý Axit', 'Axit mạnh có tính ăn mòn, tránh để dính vào da.');
+            return;
+          }
+
+          if (this.currentPH < 6.5) {
+            this.canvasSim.setLitmusPaper('#fb7185');
+            this.eqBox.innerHTML = `Giấy quỳ tím + ${hasAcidSalt ? 'Muối thủy phân axit' : 'Axit yếu'} → Hóa ĐỎ NHẠT / HỒNG`;
+            this.phenomenonBox.innerHTML = `Mẩu giấy quỳ chuyển sang <strong>màu ĐỎ NHẠT (hồng)</strong>.${hasAcidSalt ? ' (Do ion kim loại như Fe³⁺, Al³⁺, Cu²⁺ bị thủy phân tạo môi trường axit yếu!)' : ''}`;
+            this.stemBox.innerHTML = hasAcidSalt
+              ? `Muối tạo bởi bazơ yếu (như Fe(OH)₃, Al(OH)₃, Cu(OH)₂) và axit mạnh (HCl, H₂SO₄) khi tan trong nước bị thủy phân tạo ion H⁺, làm giấy quỳ hóa đỏ nhạt.`
+              : `Các axit yếu (như CH₃COOH, H₂CO₃ từ CO₂ + H₂O) phân ly một phần tạo nồng độ H⁺ vừa phải nên làm giấy quỳ hóa đỏ nhạt.`;
+            this.setSafety('standard', 'An toàn', 'Môi trường axit yếu.');
+            return;
+          }
+
+          if (this.currentPH > 7.8) {
+            this.canvasSim.setLitmusPaper('#2563eb');
+            this.eqBox.innerHTML = `Giấy quỳ tím + Môi trường kiềm (OH⁻) → Hóa XANH BIẾC`;
+            this.phenomenonBox.innerHTML = `Phần giấy quỳ nhúng trong dung dịch (hoặc gặp khí NH₃ ẩm) chuyển ngay sang <strong>màu XANH LAM đậm</strong>!${hasBasicSalt ? ' (Muối Na₂CO₃/NaHCO₃ thủy phân tạo môi trường kiềm!)' : ''}`;
+            this.stemBox.innerHTML = `Ion OH⁻ trong dung dịch bazơ (NaOH, KOH, Ca(OH)₂, Ba(OH)₂, NH₃) hoặc muối cacbonat thủy phân nhận proton từ quỳ tím, chuyển sắc tố quỳ sang màu xanh biếc.`;
+            this.setSafety('standard', 'An toàn', 'Dùng giấy quỳ xanh nhận biết bazơ là thao tác chuẩn SGK.');
+            return;
+          }
+
+          this.canvasSim.setLitmusPaper('#a855f7');
+          this.eqBox.innerHTML = `Giấy quỳ tím + Môi trường trung tính (pH ≈ 7) → Giữ nguyên màu TÍM`;
+          this.phenomenonBox.innerHTML = `Giấy quỳ <strong>không đổi màu</strong>, giữ nguyên màu tím ban đầu.`;
+          this.stemBox.innerHTML = `Nước cất (H₂O), muối trung tính (NaCl, BaCl₂), ancol (C₂H₅OH) hay các kim loại trơ với nước đều tạo môi trường trung tính (pH = 7) nên không làm đổi màu quỳ tím.`;
+          this.setSafety('standard', 'An toàn', 'Môi trường trung tính pH = 7.');
+          return;
+        }
+
+        // 2. DUNG DỊCH PHENOLPHTALEIN
+        if (has('Phenolphtalein')) {
+          if (this.beakerContents.size === 1) {
+            this.eqBox.innerHTML = `Phenolphtalein (ban đầu) → Dung dịch KHÔNG MÀU`;
+            this.phenomenonBox.innerHTML = `Dung dịch Phenolphtalein trong suốt không màu. Hãy thêm dung dịch kiềm (NaOH, KOH, Ca(OH)₂, NH₃, Na₂CO₃...) hoặc kim loại kiềm + nước để thấy phép màu hóa hồng!`;
+            this.stemBox.innerHTML = `Phenolphtalein là chất chỉ thị chuyên dùng nhận biết môi trường kiềm: không màu khi pH < 8.3 và chuyển sang màu hồng cánh sen rực rỡ khi pH > 8.3.`;
+            return;
+          }
+          if (this.currentPH > 8.3) {
             this.canvasSim.setColor({ r: 244, g: 63, b: 140, a: 0.75 });
             this.eqBox.innerHTML = `Phenolphtalein + Môi trường kiềm (OH⁻) → Hóa HỒNG CÁNH SEN rực rỡ`;
-            this.phenomenonBox.innerHTML = `Dung dịch ngay lập tức chuyển sang màu hồng cánh sen rực rỡ. Đây là phản ứng chỉ thị đặc trưng của dung dịch bazơ.`;
-            this.stemBox.innerHTML = `Phenolphtalein là chất chỉ thị axit - bazơ. Ở pH < 8.3 nó ở dạng không màu, khi pH > 8.3 ion OH⁻ chuyển hóa cấu trúc phân tử tạo thành anion liên hợp mang sắc tố hồng cánh sen.`;
+            this.phenomenonBox.innerHTML = `Dung dịch ngay lập tức chuyển sang <strong>màu HỒNG CÁNH SEN rực rỡ</strong>! Đây là phản ứng chỉ thị đặc trưng nhận biết dung dịch bazơ / kiềm.`;
+            this.stemBox.innerHTML = `Ở pH > 8.3, ion OH⁻ làm mở vòng lacton trong cấu trúc phân tử Phenolphtalein, tạo thành anion liên hợp mang sắc tố hồng cánh sen đậm.`;
             this.setSafety('standard', 'An toàn', 'Dung dịch kiềm có tính nhờn, sau thí nghiệm cần rửa sạch tay.');
             return;
           } else {
-            this.eqBox.innerHTML = `Phenolphtalein + Môi trường trung tính / axit → Không màu`;
-            this.phenomenonBox.innerHTML = `Dung dịch vẫn trong suốt không màu.`;
-            this.stemBox.innerHTML = `Phenolphtalein chỉ đổi màu trong môi trường bazơ (pH > 8.3), không đổi màu trong nước cất hay axit.`;
+            this.eqBox.innerHTML = `Phenolphtalein + Môi trường ${this.currentPH < 6.5 ? 'Axit' : 'Trung tính'} → KHÔNG MÀU`;
+            this.phenomenonBox.innerHTML = `Dung dịch vẫn <strong>trong suốt không màu</strong> (Phenolphtalein không đổi màu trong môi trường axit hoặc trung tính).`;
+            this.stemBox.innerHTML = `Do Phenolphtalein chỉ chuyển màu ở pH > 8.3 nên ta KHÔNG dùng nó để phân biệt axit với nước cất; muốn nhận biết cả axit lẫn bazơ phải dùng Quỳ tím.`;
+            return;
           }
         }
 
-        if (this.beakerContents.has('QuyTim')) {
+        // 3. DUNG DỊCH QUỲ TÍM
+        if (has('QuyTim')) {
+          if (isBleaching) {
+            this.canvasSim.setColor({ r: 230, g: 240, b: 250, a: 0.35 });
+            this.eqBox.innerHTML = `Dung dịch Quỳ tím + Nước Clo / Gia-ven → MẤT MÀU`;
+            this.phenomenonBox.innerHTML = `Màu tím của quỳ bị <strong>tẩy mất màu hoàn toàn</strong> thành trong suốt!`;
+            this.stemBox.innerHTML = `HClO / NaClO có tính oxi hóa tẩy màu rất mạnh, phá hủy sắc tố của quỳ tím.`;
+            return;
+          }
           if (this.currentPH < 6.0) {
             this.canvasSim.setColor({ r: 239, g: 68, b: 68, a: 0.8 });
             this.eqBox.innerHTML = `Dung dịch Quỳ tím + Môi trường Axit (H⁺) → Hóa ĐỎ`;
-            this.phenomenonBox.innerHTML = `Dung dịch chuyển sang màu đỏ rực ngay lập tức khi tiếp xúc với ion H⁺ của axit.`;
-            this.stemBox.innerHTML = `Quỳ tím là chất chỉ thị màu chiết xuất từ địa y. Trong môi trường axit (pH < 7), quỳ tím nhận proton H⁺ và chuyển thành dạng phân tử mang màu đỏ.`;
+            this.phenomenonBox.innerHTML = `Dung dịch chuyển sang <strong>màu ĐỎ</strong> ngay lập tức khi tiếp xúc với ion H⁺.`;
+            this.stemBox.innerHTML = `Trong môi trường axit (pH < 7), quỳ tím nhận proton H⁺ và chuyển thành dạng phân tử mang màu đỏ.`;
             this.setSafety('caution', 'Lưu ý Axit', 'Axit clohiđric và sunfuric đều có tính ăn mòn da và vải.');
             return;
-          } else if (this.currentPH > 8.0) {
+          } else if (this.currentPH > 7.8) {
             this.canvasSim.setColor({ r: 37, g: 99, b: 235, a: 0.8 });
             this.eqBox.innerHTML = `Dung dịch Quỳ tím + Môi trường Bazơ (OH⁻) → Hóa XANH`;
-            this.phenomenonBox.innerHTML = `Dung dịch chuyển sang màu xanh lam đậm đặc trưng của môi trường bazơ.`;
+            this.phenomenonBox.innerHTML = `Dung dịch chuyển sang <strong>màu XANH LAM đậm</strong> đặc trưng của môi trường bazơ.`;
             this.stemBox.innerHTML = `Trong môi trường bazơ (pH > 7), ion OH⁻ làm phân ly quỳ tím thành anion mang sắc tố xanh biếc.`;
             this.setSafety('standard', 'An toàn', 'Kiểm tra độ kiềm bằng quỳ tím là phương pháp nhanh nhất trong THCS.');
             return;
           } else {
             this.canvasSim.setColor({ r: 147, g: 51, b: 234, a: 0.6 });
-            this.eqBox.innerHTML = `Dung dịch Quỳ tím + Nước cất (pH = 7) → Giữ màu TÍM`;
-            this.phenomenonBox.innerHTML = `Dung dịch giữ nguyên màu tím tự nhiên của quỳ.`;
-            this.stemBox.innerHTML = `Nước cất là môi trường trung tính (pH = 7), nồng độ [H⁺] = [OH⁻] nên quỳ tím không bị đổi màu.`;
+            this.eqBox.innerHTML = `Dung dịch Quỳ tím + Môi trường trung tính (pH = 7) → Giữ màu TÍM`;
+            this.phenomenonBox.innerHTML = `Dung dịch giữ nguyên <strong>màu TÍM</strong> tự nhiên của quỳ.`;
+            this.stemBox.innerHTML = `Môi trường trung tính (pH = 7) có [H⁺] = [OH⁻] nên quỳ tím không đổi màu.`;
           }
         }
       }
@@ -9623,6 +9817,7 @@
 
         this.updateDashboard();
         this.logAction(`Xảy ra phản ứng: ${rxn.equation}`);
+        this.syncIndicatorsVisualOnly();
       }
 
       // SỰ CỐ ĐỔ NƯỚC VÀO H2SO4 ĐẶC
@@ -9724,9 +9919,13 @@
           this.currentPH = Math.max(0.5, this.currentPH - 4.5);
         } else if (newChem.id === 'CH3COOH') {
           this.currentPH = Math.max(2.8, this.currentPH - 3.0);
+        } else if (['FeCl3', 'AlCl3', 'CuSO4', 'FeSO4'].includes(newChem.id)) {
+          if (this.currentPH >= 6.5 && this.currentPH <= 7.5) {
+            this.currentPH = newChem.ph || 4.8;
+          }
         } else if (['NaOH', 'KOH', 'BaOH2', 'CaOH2'].includes(newChem.id)) {
           this.currentPH = Math.min(13.8, this.currentPH + 4.5);
-        } else if (['NH3', 'Na2CO3'].includes(newChem.id)) {
+        } else if (['NH3', 'Na2CO3', 'NaHCO3'].includes(newChem.id)) {
           this.currentPH = Math.min(11.2, this.currentPH + 3.2);
         }
       }
@@ -9762,6 +9961,9 @@
         }
         if (this.beakerContents.has('QuyTim')) {
           this.canvasSim.setColor({ r: 147, g: 51, b: 234, a: 0.6 });
+        }
+        if (this.beakerContents.has('GiayQuyTim')) {
+          this.canvasSim.setLitmusPaper('#a855f7');
         }
       }
 
